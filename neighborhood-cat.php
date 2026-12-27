@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Neighborhood Cat
  * Description:       Feral cat tracking: neighbors report cats they see, Cat Admins review the reports and keep one record per cat.
- * Version:           0.1.1
+ * Version:           0.1.2
  * Author:            Thomas Thompson
  * Text Domain:       neighborhood-cat
  */
@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep in step with "Version:" in the header above.
-define( 'NCAT_VERSION', '0.1.1' );
+define( 'NCAT_VERSION', '0.1.2' );
 define( 'NCAT_PATH', plugin_dir_path( __FILE__ ) );
 define( 'NCAT_URL', plugin_dir_url( __FILE__ ) );
 

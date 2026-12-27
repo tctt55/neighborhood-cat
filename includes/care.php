@@ -227,7 +227,8 @@ function ncat_dashboard_numbers( $year ) {
 	// Rabies due within 30 days (or overdue), for cats we look after.
 	$due = array();
 	$soon = gmdate( 'Y-m-d', strtotime( wp_date( 'Y-m-d' ) . ' +30 day' ) );
-	foreach ( $wpdb->get_results( "SELECT c.*, MAX(k.event_date) AS last_rabies FROM {$c} c JOIN {$k} k ON k.cat_id = c.id AND k.type = 'rabies' WHERE c.status IN ('outdoor','in_care','adoptable','missing') GROUP BY c.id", ARRAY_A ) as $row ) {
+	// "SELECT c.*, MAX(k.event_date) ... GROUP BY c.id" (0.1.1; refused by MariaDB / ONLY_FULL_GROUP_BY hosts).
+	foreach ( $wpdb->get_results( "SELECT c.*, kr.last_rabies FROM {$c} c JOIN (SELECT cat_id, MAX(event_date) AS last_rabies FROM {$k} WHERE type = 'rabies' GROUP BY cat_id) kr ON kr.cat_id = c.id WHERE c.status IN ('outdoor','in_care','adoptable','missing')", ARRAY_A ) as $row ) {
 		$row['due'] = gmdate( 'Y-m-d', strtotime( $row['last_rabies'] . ' +' . ncat_rabies_years() . ' year' ) );
 		if ( $row['due'] <= $soon ) {
 			$due[] = $row;

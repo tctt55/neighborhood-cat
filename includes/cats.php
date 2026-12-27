@@ -140,11 +140,13 @@ function ncat_list_cats( $args = array() ) {
 	if ( ! empty( $args['public_only'] ) ) {
 		$where[] = 'c.is_public = 1';
 	}
-	$sql = "SELECT c.*, COUNT(r.id) AS reports, MAX(r.seen_on) AS last_seen, MIN(r.seen_on) AS first_seen, " . ncat_fixed_sql() . " AS fixed
-		FROM {$c} c LEFT JOIN {$r} r ON r.cat_id = c.id AND r.status = 'linked'
+	// $sql = "SELECT c.*, COUNT(r.id) AS reports, ... FROM {$c} c LEFT JOIN {$r} r ON ... GROUP BY c.id ..." (0.1.1: refused by
+	// MariaDB / ONLY_FULL_GROUP_BY hosts, so the list came back empty). The reports are totalled first, then joined.
+	$sql = "SELECT c.*, COALESCE(s.reports, 0) AS reports, s.last_seen, s.first_seen, " . ncat_fixed_sql() . " AS fixed
+		FROM {$c} c
+		LEFT JOIN (SELECT cat_id, COUNT(*) AS reports, MAX(seen_on) AS last_seen, MIN(seen_on) AS first_seen FROM {$r} WHERE status = 'linked' GROUP BY cat_id) s ON s.cat_id = c.id
 		WHERE " . implode( ' AND ', $where ) . '
-		GROUP BY c.id
-		ORDER BY last_seen IS NULL, last_seen DESC, c.id DESC';
+		ORDER BY s.last_seen IS NULL, s.last_seen DESC, c.id DESC';
 	// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 	return (array) $wpdb->get_results( $vals ? $wpdb->prepare( $sql, $vals ) : $sql, ARRAY_A );
 }
