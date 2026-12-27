@@ -217,6 +217,7 @@ function ncat_render_public_list() {
 	<?php if ( ! $past ) : ?>
 		<p class="ncat-past-link"><a href="<?php echo esc_url( add_query_arg( 'ncat_past', 1, $here ) ); ?>"><?php esc_html_e( 'Adopted and remembered cats', 'neighborhood-cat' ); ?></a></p>
 	<?php endif; ?>
+	<?php ob_start(); // To the footer: see ncat_footer_script(). ?>
 	<script>
 	(function () {
 		var box = document.querySelector('.ncat-filter');
@@ -236,6 +237,7 @@ function ncat_render_public_list() {
 	})();
 	</script>
 	<?php
+	ncat_footer_script( ob_get_clean() );
 }
 
 /**

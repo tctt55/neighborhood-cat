@@ -173,7 +173,7 @@ function ncat_render_report_list() {
 				</td>
 				<td><?php echo esc_html( $r['area'] ); ?></td>
 				<td><?php echo esc_html( $r['seen_on'] ? wp_date( 'M j, Y', strtotime( $r['seen_on'] ) ) : '' ); ?></td>
-				<td><?php echo esc_html( $r['first_name'] . ' ' . $r['last_name'] ); ?></td>
+				<td><?php echo esc_html( ncat_reporter_name( $r ) ); ?></td>
 				<td>
 					<?php
 					if ( 'linked' === $status && $r['cat_id'] ) {
@@ -270,8 +270,8 @@ function ncat_render_report( $id ) {
 				<?php if ( '' !== trim( (string) $r['comments'] ) ) : ?>
 					<tr><th scope="row"><?php esc_html_e( 'Comments', 'neighborhood-cat' ); ?></th><td><?php echo nl2br( esc_html( $r['comments'] ) ); ?></td></tr>
 				<?php endif; ?>
-				<tr><th scope="row"><?php esc_html_e( 'From', 'neighborhood-cat' ); ?></th><td><?php echo esc_html( $r['first_name'] . ' ' . $r['last_name'] ); ?><br>
-					<a href="mailto:<?php echo esc_attr( $r['email'] ); ?>"><?php echo esc_html( $r['email'] ); ?></a><?php echo $r['phone'] ? ' · ' . esc_html( $r['phone'] ) : ''; ?></td></tr>
+				<tr><th scope="row"><?php esc_html_e( 'From', 'neighborhood-cat' ); ?></th><td><?php echo esc_html( ncat_reporter_name( $r ) ); ?><br>
+					<?php if ( '' !== $r['email'] ) : ?><a href="mailto:<?php echo esc_attr( $r['email'] ); ?>"><?php echo esc_html( $r['email'] ); ?></a><?php else : ?><span class="ncat-muted"><?php esc_html_e( 'No email given', 'neighborhood-cat' ); ?></span><?php endif; ?><?php echo $r['phone'] ? ' · ' . esc_html( $r['phone'] ) : ''; ?></td></tr>
 				<tr><th scope="row"><?php esc_html_e( 'Sent', 'neighborhood-cat' ); ?></th><td><?php echo esc_html( mysql2date( 'M j, Y g:i a', $r['created_at'] ) ); ?></td></tr>
 				<?php if ( $r['reviewed_at'] ) : ?>
 					<?php $who = get_userdata( (int) $r['reviewed_by'] ); ?>
@@ -641,7 +641,7 @@ function ncat_render_cat( $id ) {
 							<li><?php echo ncat_thumb( $rp ? (int) $rp[0]['attachment_id'] : 0 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 								<div><a href="<?php echo esc_url( ncat_admin_url( 'ncat-review', array( 'report' => (int) $r['id'] ) ) ); ?>"><?php echo esc_html( wp_date( 'M j, Y', strtotime( $r['seen_on'] ) ) . ' · ' . $r['area'] . ( '' !== $r['address'] ? ' · ' . $r['address'] : '' ) ); ?></a>
 									<?php if ( $r['urgent'] ) : ?><span class="ncat-badge ncat-urgent"><?php esc_html_e( 'Needs help', 'neighborhood-cat' ); ?></span><?php endif; ?>
-									<br><span class="ncat-muted"><?php echo esc_html( $r['first_name'] . ' ' . $r['last_name'] ); ?><?php echo '' !== trim( (string) $r['comments'] ) ? ' · ' . esc_html( wp_trim_words( $r['comments'], 16 ) ) : ''; ?></span></div></li>
+									<br><span class="ncat-muted"><?php echo esc_html( ncat_reporter_name( $r ) ); ?><?php echo '' !== trim( (string) $r['comments'] ) ? ' · ' . esc_html( wp_trim_words( $r['comments'], 16 ) ) : ''; ?></span></div></li>
 						<?php endforeach; ?>
 					</ul>
 				<?php endif; ?>
@@ -744,7 +744,21 @@ function ncat_render_settings() {
 					<p class="description"><?php echo esc_html( $row[2] ); ?> <?php /* translators: %s: shortcode */ echo wp_kses_post( sprintf( __( 'Put %s on the page.', 'neighborhood-cat' ), '<code>[' . $row[1] . ']</code>' ) ); ?>
 					<?php if ( ncat_page_url( $which ) ) : ?><a href="<?php echo esc_url( ncat_page_url( $which ) ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'View', 'neighborhood-cat' ); ?></a><?php endif; ?></p></td></tr>
 			<?php endforeach; ?>
-			<tr><th scope="row"><label for="ncat-rabies"><?php esc_html_e( 'Rabies vaccine lasts', 'neighborhood-cat' ); ?></label></th>
+			<tr><th scope="row"><?php esc_html_e( 'Report form', 'neighborhood-cat' ); ?></th>
+				<td><label><input type="checkbox" name="require_photo" value="1"<?php checked( ncat_require_photo() ); ?>> <?php esc_html_e( 'Require at least one photo', 'neighborhood-cat' ); ?></label>
+				<p class="description"><?php esc_html_e( 'Off: neighbors can send a report without a photo. Name and email are always optional.', 'neighborhood-cat' ); ?></p></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'Spam check', 'neighborhood-cat' ); ?></th>
+				<td>
+					<?php $ts = ncat_turnstile_status(); // 0.1.5. ?>
+					<?php if ( 'missing' === $ts ) : ?>
+						<p class="description"><?php esc_html_e( 'Install and activate "Simple CAPTCHA Alternative with Cloudflare Turnstile" to add Cloudflare Turnstile to the report form. Until then the form uses its hidden spam trap and an hourly limit.', 'neighborhood-cat' ); ?></p>
+					<?php elseif ( 'nokeys' === $ts ) : ?>
+						<p class="description"><?php esc_html_e( 'The Turnstile plugin is active but has no site key and secret key yet. Enter them in Settings › Cloudflare Turnstile; until then the report form doesn\'t use it.', 'neighborhood-cat' ); ?></p>
+					<?php else : ?>
+						<label><input type="checkbox" name="turnstile" value="1"<?php checked( 'on' === $ts ); ?>> <?php esc_html_e( 'Use Cloudflare Turnstile on the report form', 'neighborhood-cat' ); ?></label>
+						<p class="description"><?php esc_html_e( 'From the Simple CAPTCHA Alternative with Cloudflare Turnstile plugin; its settings (theme, size, who skips the check) apply.', 'neighborhood-cat' ); ?></p>
+					<?php endif; ?>
+				</td></tr>			<tr><th scope="row"><label for="ncat-rabies"><?php esc_html_e( 'Rabies vaccine lasts', 'neighborhood-cat' ); ?></label></th>
 				<td><select id="ncat-rabies" name="rabies_years"><option value="1"<?php selected( ncat_rabies_years(), 1 ); ?>><?php esc_html_e( '1 year', 'neighborhood-cat' ); ?></option><option value="3"<?php selected( ncat_rabies_years(), 3 ); ?>><?php esc_html_e( '3 years', 'neighborhood-cat' ); ?></option></select>
 				<p class="description"><?php esc_html_e( 'For "Rabies due" on cats and the dashboard. Ask your clinic which vaccine they give.', 'neighborhood-cat' ); ?></p></td></tr>
 			<tr><th scope="row"><?php esc_html_e( 'Cat Admins', 'neighborhood-cat' ); ?></th>
@@ -765,6 +779,10 @@ function ncat_handle_settings() {
 	$lines = preg_split( '/\r\n|\r|\n/', (string) wp_unslash( $_POST['areas'] ?? '' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each line sanitized below.
 	$areas = array_values( array_unique( array_filter( array_map( function ( $a ) { return mb_substr( sanitize_text_field( $a ), 0, 50 ); }, $lines ), 'strlen' ) ) );
 	update_option( 'ncat_areas', array_slice( $areas, 0, 100 ) );
+	update_option( 'ncat_require_photo', empty( $_POST['require_photo'] ) ? 0 : 1 ); // 0.1.4.
+	if ( in_array( ncat_turnstile_status(), array( 'on', 'off' ), true ) ) { // Only when the box was shown (0.1.5).
+		update_option( 'ncat_turnstile', empty( $_POST['turnstile'] ) ? 0 : 1 );
+	}
 	update_option( 'ncat_rabies_years', isset( $_POST['rabies_years'] ) && 3 === absint( $_POST['rabies_years'] ) ? 3 : 1 );
 	foreach ( array( 'report', 'cats' ) as $which ) {
 		$page = isset( $_POST[ 'page_' . $which ] ) ? absint( $_POST[ 'page_' . $which ] ) : 0;

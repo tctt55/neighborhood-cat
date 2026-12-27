@@ -86,6 +86,22 @@ function ncat_split_files( $field ) {
 	return $out;
 }
 
+/** Does the report form need a photo? (Settings; off unless turned on, 0.1.4.) */
+function ncat_require_photo() {
+	return (bool) get_option( 'ncat_require_photo', 0 );
+}
+
+/**
+ * Who sent a report, for the admin screens and emails (name and email are optional, 0.1.4).
+ *
+ * @param array $r Report.
+ * @return string
+ */
+function ncat_reporter_name( $r ) {
+	$name = trim( ( $r['first_name'] ?? '' ) . ' ' . ( $r['last_name'] ?? '' ) );
+	return '' !== $name ? $name : __( 'No name given', 'neighborhood-cat' );
+}
+
 /**
  * Check the form and save a report with its photos.
  *
@@ -108,11 +124,10 @@ function ncat_create_report( $in, $files, $opts = array() ) {
 		$seen = wp_date( 'Y-m-d' );
 	}
 
-	if ( '' === $first || '' === $last ) {
-		$errors->add( 'name', __( 'Please enter your first and last name.', 'neighborhood-cat' ) );
-	}
-	if ( ! is_email( $email ) ) {
-		$errors->add( 'email', __( 'Please enter a valid email address.', 'neighborhood-cat' ) );
+	// if ( '' === $first || '' === $last ) { ... 'Please enter your first and last name.' } (0.1.4: name and email are optional)
+	// if ( ! is_email( $email ) ) { ... }
+	if ( '' !== trim( (string) ( $in['email'] ?? '' ) ) && ! is_email( $email ) ) {
+		$errors->add( 'email', __( 'That email address doesn\'t look right. Fix it, or leave it blank.', 'neighborhood-cat' ) );
 	}
 	if ( '' === $desc['area'] ) {
 		$errors->add( 'area', __( 'Please choose where you saw the cat.', 'neighborhood-cat' ) );
@@ -120,8 +135,11 @@ function ncat_create_report( $in, $files, $opts = array() ) {
 	if ( '' === $desc['color'] ) {
 		$errors->add( 'color', __( 'Please choose the cat\'s main colour.', 'neighborhood-cat' ) );
 	}
+	// if ( ! $files ) { ... } (0.1.4: only when Settings asks for a photo)
 	if ( ! $files ) {
-		$errors->add( 'photos', __( 'Please add at least one photo.', 'neighborhood-cat' ) );
+		if ( ncat_require_photo() ) {
+			$errors->add( 'photos', __( 'Please add at least one photo.', 'neighborhood-cat' ) );
+		}
 	} elseif ( count( $files ) > NCAT_MAX_PHOTOS ) {
 		/* translators: %d: maximum photos */
 		$errors->add( 'photos', sprintf( __( 'Please add no more than %d photos.', 'neighborhood-cat' ), NCAT_MAX_PHOTOS ) );
@@ -179,12 +197,15 @@ function ncat_create_report( $in, $files, $opts = array() ) {
 	$report_id = (int) $wpdb->insert_id;
 
 	$store = isset( $opts['store'] ) ? $opts['store'] : 'ncat_store_photo';
-	foreach ( $files as $f ) {
+	// foreach ( $files as $f ) { (0.1.4: with each photo's GPS/date, read in the browser before it shrank the photo)
+	$meta = isset( $in['photo_meta'] ) && is_array( $in['photo_meta'] ) ? array_values( $in['photo_meta'] ) : array();
+	foreach ( array_values( $files ) as $i => $f ) {
 		$att = call_user_func( $store, $f, $report_id );
 		if ( is_wp_error( $att ) || ! $att ) {
 			continue; // The report still counts; the review shows how many photos arrived.
 		}
 		$att = is_array( $att ) ? $att : array( 'id' => (int) $att );
+		$att = ncat_photo_meta_fallback( $att, $meta[ $i ] ?? '' );
 		$wpdb->insert(
 			ncat_table( 'photos' ),
 			array(
@@ -200,6 +221,45 @@ function ncat_create_report( $in, $files, $opts = array() ) {
 	}
 	do_action( 'ncat_report_created', $report_id );
 	return $report_id;
+}
+
+/**
+ * Where and when a photo was taken, as the browser read it before shrinking
+ * the photo (a shrunk photo has no camera data of its own, 0.1.4). Used only
+ * when the stored file had none.
+ *
+ * @param array        $att  Stored photo: id, lat, lng, taken_at, clean.
+ * @param string|array $json JSON { lat, lng, taken } from the form.
+ * @return array
+ */
+function ncat_photo_meta_fallback( $att, $json ) {
+	$m = is_array( $json ) ? $json : json_decode( (string) $json, true ); // $in is already unslashed.
+	if ( ! is_array( $m ) ) {
+		return $att;
+	}
+	if ( empty( $att['lat'] ) && isset( $m['lat'], $m['lng'] ) && is_numeric( $m['lat'] ) && is_numeric( $m['lng'] ) ) {
+		$lat = (float) $m['lat'];
+		$lng = (float) $m['lng'];
+		if ( $lat >= -90 && $lat <= 90 && $lng >= -180 && $lng <= 180 && ( 0.0 !== $lat || 0.0 !== $lng ) ) {
+			$att['lat'] = round( $lat, 6 );
+			$att['lng'] = round( $lng, 6 );
+		}
+	}
+	if ( empty( $att['taken_at'] ) && ! empty( $m['taken'] ) && preg_match( '/^(\d{4})[:\-](\d{2})[:\-](\d{2})[ T](\d{2}):(\d{2}):(\d{2})/', (string) $m['taken'], $d ) && checkdate( (int) $d[2], (int) $d[3], (int) $d[1] ) ) {
+		$att['taken_at'] = "{$d[1]}-{$d[2]}-{$d[3]} {$d[4]}:{$d[5]}:{$d[6]}";
+	}
+	return $att;
+}
+
+/**
+ * Only the image sizes this plugin shows, for cat photos (0.1.4: saves the
+ * server making a copy for every size the theme and other plugins add).
+ *
+ * @param array $sizes Sizes WordPress would make.
+ * @return array
+ */
+function ncat_photo_sizes( $sizes ) {
+	return array_intersect_key( $sizes, array_flip( array( 'thumbnail', 'medium', 'medium_large', 'large' ) ) );
 }
 
 /**
@@ -232,7 +292,9 @@ function ncat_store_photo( $file, $report_id ) {
 	if ( is_wp_error( $att ) ) {
 		return $att;
 	}
+	add_filter( 'intermediate_image_sizes_advanced', 'ncat_photo_sizes', 99 ); // 0.1.4.
 	wp_update_attachment_metadata( $att, wp_generate_attachment_metadata( $att, $up['file'] ) );
+	remove_filter( 'intermediate_image_sizes_advanced', 'ncat_photo_sizes', 99 );
 	update_post_meta( $att, '_ncat_report', (int) $report_id );
 	return $where + array(
 		'id'    => (int) $att,
@@ -387,13 +449,19 @@ function ncat_send_report_emails( $report_id ) {
 		. ( ( $pt = ncat_report_point( $r ) ) ? ( 'device' === $pt['source'] ? __( 'Location from their phone:', 'neighborhood-cat' ) : __( 'Location from the photo:', 'neighborhood-cat' ) ) . ' ' . ncat_map_url( $pt['lat'], $pt['lng'] ) . "\n" : '' )
 		. ( $r['urgent'] ? __( 'Marked as needing help (injured, sick or kittens).', 'neighborhood-cat' ) . "\n" : '' )
 		. ( '' !== trim( (string) $r['comments'] ) ? "\n" . $r['comments'] . "\n" : '' )
-		. "\n" . __( 'From:', 'neighborhood-cat' ) . ' ' . $r['first_name'] . ' ' . $r['last_name'] . ' <' . $r['email'] . '>' . ( $r['phone'] ? ' ' . $r['phone'] : '' ) . "\n\n"
+		// . "\n" . __( 'From:', ... ) . ' ' . $r['first_name'] . ' ' . $r['last_name'] . ' <' . $r['email'] . '>' ... (0.1.4: name and email optional)
+		. "\n" . __( 'From:', 'neighborhood-cat' ) . ' ' . ncat_reporter_name( $r ) . ( '' !== $r['email'] ? ' <' . $r['email'] . '>' : '' ) . ( $r['phone'] ? ' ' . $r['phone'] : '' ) . "\n\n"
 		. __( 'Review it:', 'neighborhood-cat' ) . ' ' . $url . "\n";
-	wp_mail( ncat_notify_emails(), $subject, $body, array( 'Reply-To: ' . $r['email'] ) );
+	// wp_mail( ncat_notify_emails(), $subject, $body, array( 'Reply-To: ' . $r['email'] ) );
+	wp_mail( ncat_notify_emails(), $subject, $body, '' !== $r['email'] ? array( 'Reply-To: ' . $r['email'] ) : array() );
 
+	if ( ! is_email( $r['email'] ) ) {
+		return; // No address: no thank-you email.
+	}
 	/* translators: %s: site name */
 	$thanks = sprintf( __( 'Thank you for your cat report - %s', 'neighborhood-cat' ), $site );
-	$body   = sprintf( /* translators: %s: first name */ __( 'Hi %s,', 'neighborhood-cat' ), $r['first_name'] ) . "\n\n"
+	// $body = sprintf( __( 'Hi %s,', 'neighborhood-cat' ), $r['first_name'] ) ...
+	$body   = ( '' !== $r['first_name'] ? sprintf( /* translators: %s: first name */ __( 'Hi %s,', 'neighborhood-cat' ), $r['first_name'] ) : __( 'Hi,', 'neighborhood-cat' ) ) . "\n\n"
 		. __( 'Thank you for telling us about this cat. A volunteer will look at your report soon.', 'neighborhood-cat' ) . "\n\n"
 		. $what . "\n" . __( 'Seen:', 'neighborhood-cat' ) . ' ' . $r['seen_on'] . "\n";
 	wp_mail( $r['email'], $thanks, $body );
