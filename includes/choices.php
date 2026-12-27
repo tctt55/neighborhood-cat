@@ -132,6 +132,26 @@ function ncat_clean_markings( $in ) {
 }
 
 /**
+ * Age from a (guessed) birth date, e.g. "about 3 years" or "about 5 months".
+ *
+ * @param string $born Y-m-d.
+ * @return string
+ */
+function ncat_age_text( $born ) {
+	if ( ! $born ) {
+		return '';
+	}
+	$d = ( new DateTime( $born ) )->diff( new DateTime( wp_date( 'Y-m-d' ) ) );
+	if ( $d->y >= 1 ) {
+		/* translators: %d: years */
+		return sprintf( _n( 'about %d year old', 'about %d years old', $d->y, 'neighborhood-cat' ), $d->y );
+	}
+	$m = max( 1, $d->m );
+	/* translators: %d: months */
+	return sprintf( _n( 'about %d month old', 'about %d months old', $m, 'neighborhood-cat' ), $m );
+}
+
+/**
  * Short description, e.g. "Orange tabby, male, ear tip left".
  *
  * @param array $c Cat or report row.

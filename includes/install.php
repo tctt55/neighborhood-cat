@@ -7,14 +7,17 @@
  *   ncat_photos   Photos (Media Library attachments) from reports, and which cat they show; the GPS read from them
  *                 (Cat Admins only) and whether the stored file has had its camera data removed (is_clean).
  *
- * Seen dates come from the reports linked to a cat (joined, not copied).
+ *   ncat_care     TNR and care log per cat (trapped, spay/neuter, vaccines, status changes...).
+ *
+ * Seen dates come from the reports linked to a cat, and "fixed" from the care log
+ * and ear tip (joined, not copied).
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'NCAT_DB_VERSION', '0.1.2' ); // 0.1.1: reports.address. 0.1.2: phone location on reports; GPS, time and cleaned flag on photos.
+define( 'NCAT_DB_VERSION', '0.1.3' ); // 0.1.3: care log; cats.microchip, cats.born_on. // 0.1.1: reports.address. 0.1.2: phone location on reports; GPS, time and cleaned flag on photos.
 define( 'NCAT_CAP', 'ncat_manage' ); // Review reports and edit cats.
 
 /**
@@ -34,6 +37,7 @@ function ncat_install() {
 	$cats    = ncat_table( 'cats' );
 	$reports = ncat_table( 'reports' );
 	$photos  = ncat_table( 'photos' );
+	$care    = ncat_table( 'care' );
 
 	dbDelta(
 		"CREATE TABLE {$cats} (
@@ -46,6 +50,8 @@ function ncat_install() {
   pattern varchar(20) NOT NULL DEFAULT '',
   markings varchar(255) NOT NULL DEFAULT '',
   area varchar(50) NOT NULL DEFAULT '',
+  microchip varchar(30) NOT NULL DEFAULT '',
+  born_on date DEFAULT NULL,
   description text,
   notes text,
   photo_id bigint(20) unsigned DEFAULT NULL,
@@ -107,6 +113,23 @@ function ncat_install() {
   PRIMARY KEY  (id),
   KEY report_id (report_id),
   KEY cat_id (cat_id)
+) {$charset};"
+	);
+
+	dbDelta(
+		"CREATE TABLE {$care} (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  cat_id bigint(20) unsigned NOT NULL,
+  type varchar(20) NOT NULL,
+  event_date date NOT NULL,
+  clinic varchar(100) NOT NULL DEFAULT '',
+  detail varchar(50) NOT NULL DEFAULT '',
+  notes text,
+  created_by bigint(20) unsigned DEFAULT NULL,
+  created_at datetime DEFAULT NULL,
+  PRIMARY KEY  (id),
+  KEY cat_type (cat_id,type),
+  KEY type_date (type,event_date)
 ) {$charset};"
 	);
 

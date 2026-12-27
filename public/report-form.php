@@ -132,7 +132,7 @@ function ncat_report_form_shortcode() {
 			return in_array( $c['status'], array( 'outdoor', 'missing' ), true );
 		}
 	);
-	$picked  = (string) ncat_posted( 'cat_id', isset( $_GET['cat'] ) ? (string) absint( $_GET['cat'] ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	$picked  = (string) ncat_posted( 'cat_id', isset( $_GET['ncat_cat'] ) ? (string) absint( $_GET['ncat_cat'] ) : '' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 	$marks   = (array) ncat_posted( 'markings', array() );
 	?>
 	<form method="post" enctype="multipart/form-data" class="ncat-form">
@@ -185,7 +185,7 @@ function ncat_report_form_shortcode() {
 					<div class="ncat-known-grid">
 						<label class="ncat-known-cat"><input type="radio" name="cat_id" value=""<?php checked( '', $picked ); ?>> <span><?php esc_html_e( 'Not sure / a new cat', 'neighborhood-cat' ); ?></span></label>
 						<?php foreach ( $known as $c ) : ?>
-							<?php $pid = ncat_cat_photo_id( $c ); ?>
+							<?php $pid = ncat_cat_photo_id( $c, true ); ?>
 							<label class="ncat-known-cat" data-area="<?php echo esc_attr( $c['area'] ); ?>">
 								<input type="radio" name="cat_id" value="<?php echo (int) $c['id']; ?>"<?php checked( (string) $c['id'], $picked ); ?>>
 								<?php echo $pid ? wp_get_attachment_image( $pid, 'thumbnail', false, array( 'alt' => '' ) ) : '<span class="ncat-nophoto"></span>'; ?>

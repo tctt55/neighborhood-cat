@@ -467,6 +467,7 @@ function ncat_render_cat_list() {
 		'status' => isset( $_GET['status'] ) ? sanitize_key( $_GET['status'] ) : '',
 		'area'   => isset( $_GET['area'] ) ? sanitize_text_field( wp_unslash( $_GET['area'] ) ) : '',
 		's'      => isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '',
+		'unfixed' => ! empty( $_GET['unfixed'] ),
 	);
 	// phpcs:enable
 	$cats     = ncat_list_cats( $f );
@@ -485,6 +486,7 @@ function ncat_render_cat_list() {
 		<select name="area"><option value=""><?php esc_html_e( 'Any area', 'neighborhood-cat' ); ?></option>
 			<?php foreach ( ncat_areas() as $a ) : ?><option<?php selected( $f['area'], $a ); ?>><?php echo esc_html( $a ); ?></option><?php endforeach; ?>
 		</select>
+		<label><input type="checkbox" name="unfixed" value="1"<?php checked( $f['unfixed'] ); ?>> <?php esc_html_e( 'Not fixed', 'neighborhood-cat' ); ?></label>
 		<input type="search" name="s" value="<?php echo esc_attr( $f['s'] ); ?>" placeholder="<?php esc_attr_e( 'Name or #', 'neighborhood-cat' ); ?>">
 		<button class="button"><?php esc_html_e( 'Filter', 'neighborhood-cat' ); ?></button>
 		<span class="ncat-muted">
@@ -504,7 +506,7 @@ function ncat_render_cat_list() {
 			<th><?php esc_html_e( 'Cat', 'neighborhood-cat' ); ?></th>
 			<th><?php esc_html_e( 'Area', 'neighborhood-cat' ); ?></th>
 			<th><?php esc_html_e( 'Status', 'neighborhood-cat' ); ?></th>
-			<th><?php esc_html_e( 'Ear tip', 'neighborhood-cat' ); ?></th>
+			<th><?php esc_html_e( 'Fixed', 'neighborhood-cat' ); ?></th>
 			<th><?php esc_html_e( 'Last seen', 'neighborhood-cat' ); ?></th>
 			<th class="num"><?php esc_html_e( 'Reports', 'neighborhood-cat' ); ?></th>
 		</tr></thead>
@@ -517,7 +519,7 @@ function ncat_render_cat_list() {
 					<br><span class="ncat-muted"><?php echo esc_html( ncat_describe( $c ) ); ?></span></td>
 				<td><?php echo esc_html( $c['area'] ); ?></td>
 				<td><span class="ncat-badge ncat-st-<?php echo esc_attr( $c['status'] ); ?>"><?php echo esc_html( ncat_label( ncat_statuses(), $c['status'] ) ); ?></span></td>
-				<td><?php echo esc_html( ncat_label( ncat_ear_tips(), $c['ear_tip'] ) ); ?></td>
+				<td><?php echo (int) $c['fixed'] ? '✓' : '<span class="ncat-warn">' . esc_html__( 'No', 'neighborhood-cat' ) . '</span>'; ?></td>
 				<td><?php echo esc_html( $c['last_seen'] ? wp_date( 'M j, Y', strtotime( $c['last_seen'] ) ) : '—' ); ?></td>
 				<td class="num"><?php echo (int) $c['reports']; ?></td>
 			</tr>
@@ -560,13 +562,19 @@ function ncat_render_cat( $id ) {
 		'notes'       => '',
 		'photo_id'    => null,
 		'is_public'   => 1,
+		'microchip'   => '',
+		'born_on'     => null,
 	);
 	$photos   = $c['id'] ? ncat_photos( 'cat', (int) $c['id'] ) : array();
 	$main     = $c['id'] ? ncat_cat_photo_id( $c ) : 0;
 	$marks    = array_filter( explode( ',', $c['markings'] ) );
 	$statuses = ncat_statuses();
 	unset( $statuses['merged'] );
-	echo '<h1>' . esc_html( $c['id'] ? ncat_cat_name( $c ) : __( 'Add cat', 'neighborhood-cat' ) ) . ( $c['id'] ? ' <span class="ncat-muted">#' . (int) $c['id'] . '</span>' : '' ) . '</h1>';
+	echo '<h1 class="wp-heading-inline">' . esc_html( $c['id'] ? ncat_cat_name( $c ) : __( 'Add cat', 'neighborhood-cat' ) ) . ( $c['id'] ? ' <span class="ncat-muted">#' . (int) $c['id'] . '</span>' : '' ) . '</h1>';
+	if ( $c['id'] && (int) $c['is_public'] && ncat_cat_url( (int) $c['id'] ) ) {
+		echo ' <a class="page-title-action" href="' . esc_url( ncat_cat_url( (int) $c['id'] ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'View on site', 'neighborhood-cat' ) . '</a>';
+	}
+	echo '<hr class="wp-header-end">';
 	ncat_admin_notice();
 	?>
 	<div class="ncat-cols">
@@ -591,6 +599,12 @@ function ncat_render_cat( $id ) {
 						<td><?php foreach ( ncat_sexes() as $k => $label ) : ?><label class="ncat-check"><input type="radio" name="sex" value="<?php echo esc_attr( $k ); ?>"<?php checked( $c['sex'], $k ); ?>> <?php echo esc_html( $label ); ?></label><?php endforeach; ?></td></tr>
 					<tr><th scope="row"><?php esc_html_e( 'Ear tip', 'neighborhood-cat' ); ?></th>
 						<td><?php foreach ( ncat_ear_tips() as $k => $label ) : ?><label class="ncat-check"><input type="radio" name="ear_tip" value="<?php echo esc_attr( $k ); ?>"<?php checked( $c['ear_tip'], $k ); ?>> <?php echo esc_html( $label ); ?></label><?php endforeach; ?></td></tr>
+					<tr><th scope="row"><label for="ncat-chip"><?php esc_html_e( 'Microchip', 'neighborhood-cat' ); ?></label></th>
+						<td><input type="text" id="ncat-chip" name="microchip" class="regular-text code" maxlength="30" value="<?php echo esc_attr( (string) ( $c['microchip'] ?? '' ) ); ?>"></td></tr>
+					<tr><th scope="row"><label for="ncat-born"><?php esc_html_e( 'Born (about)', 'neighborhood-cat' ); ?></label></th>
+						<td><input type="date" id="ncat-born" name="born_on" value="<?php echo esc_attr( (string) ( $c['born_on'] ?? '' ) ); ?>" max="<?php echo esc_attr( wp_date( 'Y-m-d' ) ); ?>">
+						<?php if ( ! empty( $c['born_on'] ) ) : ?><span class="ncat-muted"><?php echo esc_html( ncat_age_text( $c['born_on'] ) ); ?></span><?php endif; ?>
+						<p class="description"><?php esc_html_e( 'A guess is fine (the vet\'s estimate). Used for age on adoption pages.', 'neighborhood-cat' ); ?></p></td></tr>
 					<tr><th scope="row"><label for="ncat-desc"><?php esc_html_e( 'Description', 'neighborhood-cat' ); ?></label></th>
 						<td><textarea id="ncat-desc" name="description" rows="4" class="large-text"><?php echo esc_textarea( (string) $c['description'] ); ?></textarea>
 						<p class="description"><?php esc_html_e( 'Shown to visitors: personality, how to recognise it.', 'neighborhood-cat' ); ?></p></td></tr>
@@ -613,6 +627,8 @@ function ncat_render_cat( $id ) {
 		</div>
 
 		<?php if ( $c['id'] ) : ?>
+			<div class="ncat-side">
+			<?php ncat_render_care_card( $c ); // admin/tnr.php. ?>
 			<div class="ncat-card">
 				<h2><?php esc_html_e( 'Reports', 'neighborhood-cat' ); ?></h2>
 				<?php $reports = ncat_list_reports( 'linked', (int) $c['id'] ); ?>
@@ -631,7 +647,7 @@ function ncat_render_cat( $id ) {
 				<?php endif; ?>
 
 				<h2><?php esc_html_e( 'Merge', 'neighborhood-cat' ); ?></h2>
-				<p class="ncat-muted"><?php esc_html_e( 'Two records for the same cat? Merge the other one into this one: its reports and photos move here.', 'neighborhood-cat' ); ?></p>
+				<p class="ncat-muted"><?php esc_html_e( 'Two records for the same cat? Merge the other one into this one: its reports, photos and care history move here.', 'neighborhood-cat' ); ?></p>
 				<?php $look = ncat_suggest_cats( $c, 4, (int) $c['id'] ); ?>
 				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="ncat-inline" onsubmit="return confirm(<?php echo esc_attr( wp_json_encode( __( 'Merge that cat into this one? Its reports and photos move here.', 'neighborhood-cat' ) ) ); ?>);">
 					<input type="hidden" name="action" value="ncat_merge">
@@ -652,6 +668,7 @@ function ncat_render_cat( $id ) {
 					</select>
 					<button class="button"><?php esc_html_e( 'Merge into this cat', 'neighborhood-cat' ); ?></button>
 				</form>
+			</div>
 			</div>
 		<?php endif; ?>
 	</div>
@@ -703,8 +720,33 @@ function ncat_render_settings() {
 			<tr><th scope="row"><label for="ncat-areas"><?php esc_html_e( 'Areas', 'neighborhood-cat' ); ?></label></th>
 				<td><textarea id="ncat-areas" name="areas" rows="12" class="large-text code"><?php echo esc_textarea( implode( "\n", ncat_areas() ) ); ?></textarea>
 				<p class="description"><?php esc_html_e( 'One per line, in the order the form lists them. Renaming an area doesn\'t change cats and reports already saved with the old name.', 'neighborhood-cat' ); ?></p></td></tr>
-			<tr><th scope="row"><?php esc_html_e( 'Report form', 'neighborhood-cat' ); ?></th>
-				<td><code>[ncat_report_form]</code><p class="description"><?php esc_html_e( 'Put this shortcode on a page for neighbors to report cats. New reports are emailed to the site admin address and every Cat Admin.', 'neighborhood-cat' ); ?></p></td></tr>
+			<?php
+			$page_rows = array(
+				'report' => array( __( 'Report form page', 'neighborhood-cat' ), 'ncat_report_form', __( 'Neighbors report cats here. New reports are emailed to the site admin address and every Cat Admin.', 'neighborhood-cat' ) ),
+				'cats'   => array( __( 'Cat list page', 'neighborhood-cat' ), 'ncat_cats', __( 'Visitors browse the cats here; each cat\'s page is this page with ?ncat_cat= on the end.', 'neighborhood-cat' ) ),
+			);
+			foreach ( $page_rows as $which => $row ) :
+				$chosen = (int) get_option( 'ncat_' . $which . '_page' );
+				$found  = ncat_find_page( $row[1] );
+				?>
+				<tr><th scope="row"><label for="ncat-page-<?php echo esc_attr( $which ); ?>"><?php echo esc_html( $row[0] ); ?></label></th>
+					<td><?php
+					wp_dropdown_pages(
+						array(
+							'name'              => 'page_' . esc_attr( $which ),
+							'id'                => 'ncat-page-' . esc_attr( $which ),
+							'selected'          => $chosen,
+							'show_option_none'  => $found ? sprintf( /* translators: %s: page title */ __( 'Automatic (%s)', 'neighborhood-cat' ), get_the_title( $found ) ) : __( 'Automatic (none found yet)', 'neighborhood-cat' ),
+							'option_none_value' => 0,
+						)
+					);
+					?>
+					<p class="description"><?php echo esc_html( $row[2] ); ?> <?php /* translators: %s: shortcode */ echo wp_kses_post( sprintf( __( 'Put %s on the page.', 'neighborhood-cat' ), '<code>[' . $row[1] . ']</code>' ) ); ?>
+					<?php if ( ncat_page_url( $which ) ) : ?><a href="<?php echo esc_url( ncat_page_url( $which ) ); ?>" target="_blank" rel="noopener"><?php esc_html_e( 'View', 'neighborhood-cat' ); ?></a><?php endif; ?></p></td></tr>
+			<?php endforeach; ?>
+			<tr><th scope="row"><label for="ncat-rabies"><?php esc_html_e( 'Rabies vaccine lasts', 'neighborhood-cat' ); ?></label></th>
+				<td><select id="ncat-rabies" name="rabies_years"><option value="1"<?php selected( ncat_rabies_years(), 1 ); ?>><?php esc_html_e( '1 year', 'neighborhood-cat' ); ?></option><option value="3"<?php selected( ncat_rabies_years(), 3 ); ?>><?php esc_html_e( '3 years', 'neighborhood-cat' ); ?></option></select>
+				<p class="description"><?php esc_html_e( 'For "Rabies due" on cats and the dashboard. Ask your clinic which vaccine they give.', 'neighborhood-cat' ); ?></p></td></tr>
 			<tr><th scope="row"><?php esc_html_e( 'Cat Admins', 'neighborhood-cat' ); ?></th>
 				<td><?php
 				$admins = get_users( array( 'role' => 'ncat_admin' ) );
@@ -723,6 +765,11 @@ function ncat_handle_settings() {
 	$lines = preg_split( '/\r\n|\r|\n/', (string) wp_unslash( $_POST['areas'] ?? '' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each line sanitized below.
 	$areas = array_values( array_unique( array_filter( array_map( function ( $a ) { return mb_substr( sanitize_text_field( $a ), 0, 50 ); }, $lines ), 'strlen' ) ) );
 	update_option( 'ncat_areas', array_slice( $areas, 0, 100 ) );
+	update_option( 'ncat_rabies_years', isset( $_POST['rabies_years'] ) && 3 === absint( $_POST['rabies_years'] ) ? 3 : 1 );
+	foreach ( array( 'report', 'cats' ) as $which ) {
+		$page = isset( $_POST[ 'page_' . $which ] ) ? absint( $_POST[ 'page_' . $which ] ) : 0;
+		update_option( 'ncat_' . $which . '_page', $page && 'page' === get_post_type( $page ) ? $page : 0 );
+	}
 	ncat_back( ncat_admin_url( 'ncat-settings' ), __( 'Settings saved.', 'neighborhood-cat' ) );
 }
 add_action( 'admin_post_ncat_settings', 'ncat_handle_settings' );
@@ -744,6 +791,7 @@ function ncat_admin_styles() {
 	.ncat-facts th{text-align:left;padding:3px 12px 3px 0;vertical-align:top;color:#50575e;font-weight:600;white-space:nowrap}
 	.ncat-facts td{padding:3px 0}
 	.ncat-muted{color:#646970}
+	.ncat-side{display:flex;flex-direction:column;gap:16px}
 	.ncat-fig{margin:0;max-width:220px}
 	.ncat-fig figcaption{font-size:12px;color:#646970;margin-top:2px}
 	.ncat-warn{color:#b32d2e}

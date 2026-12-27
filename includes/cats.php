@@ -77,13 +77,24 @@ function ncat_save_cat( $data, $id = 0 ) {
 	if ( isset( $data['is_public'] ) ) {
 		$row['is_public'] = $data['is_public'] ? 1 : 0;
 	}
+	if ( isset( $data['microchip'] ) ) {
+		$row['microchip'] = mb_substr( preg_replace( '/[^0-9A-Za-z]/', '', (string) $data['microchip'] ), 0, 30 );
+	}
+	if ( isset( $data['born_on'] ) ) {
+		$row['born_on'] = preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $data['born_on'] ) ? $data['born_on'] : null;
+	}
 	if ( isset( $data['photo_id'] ) ) {
 		$row['photo_id'] = absint( $data['photo_id'] ) ? absint( $data['photo_id'] ) : null;
 	}
 	$now               = current_time( 'mysql' );
 	$row['updated_at'] = $now;
 	if ( $id ) {
+		$before = ncat_get_cat( $id );
 		$wpdb->update( ncat_table( 'cats' ), $row, array( 'id' => (int) $id ) );
+		if ( $before && isset( $row['status'] ) && $row['status'] !== $before['status'] && function_exists( 'ncat_add_care' ) ) {
+			$st = ncat_statuses();
+			ncat_add_care( (int) $id, 'status', wp_date( 'Y-m-d' ), array( 'detail' => $row['status'], 'notes' => ncat_label( $st, $before['status'] ) . ' → ' . ncat_label( $st, $row['status'] ) ) );
+		}
 		return (int) $id;
 	}
 	$row['created_at'] = $now;
@@ -94,7 +105,7 @@ function ncat_save_cat( $data, $id = 0 ) {
 /**
  * Cats, with how often and when they were seen (from linked reports).
  *
- * @param array $args status, area, s (search), public_only, include_merged.
+ * @param array $args status, statuses (list), area, s (search), unfixed, public_only, include_merged.
  * @return array[]
  */
 function ncat_list_cats( $args = array() ) {
@@ -110,6 +121,10 @@ function ncat_list_cats( $args = array() ) {
 		$where[] = 'c.status = %s';
 		$vals[]  = $args['status'];
 	}
+	if ( ! empty( $args['statuses'] ) ) {
+		$where[] = 'c.status IN (' . implode( ',', array_fill( 0, count( $args['statuses'] ), '%s' ) ) . ')';
+		$vals    = array_merge( $vals, array_values( $args['statuses'] ) );
+	}
 	if ( ! empty( $args['area'] ) ) {
 		$where[] = 'c.area = %s';
 		$vals[]  = $args['area'];
@@ -119,10 +134,13 @@ function ncat_list_cats( $args = array() ) {
 		$where[] = '(c.name LIKE %s OR c.description LIKE %s OR c.id = %d)';
 		array_push( $vals, $like, $like, (int) $args['s'] );
 	}
+	if ( ! empty( $args['unfixed'] ) ) {
+		$where[] = 'NOT ' . ncat_fixed_sql();
+	}
 	if ( ! empty( $args['public_only'] ) ) {
 		$where[] = 'c.is_public = 1';
 	}
-	$sql = "SELECT c.*, COUNT(r.id) AS reports, MAX(r.seen_on) AS last_seen, MIN(r.seen_on) AS first_seen
+	$sql = "SELECT c.*, COUNT(r.id) AS reports, MAX(r.seen_on) AS last_seen, MIN(r.seen_on) AS first_seen, " . ncat_fixed_sql() . " AS fixed
 		FROM {$c} c LEFT JOIN {$r} r ON r.cat_id = c.id AND r.status = 'linked'
 		WHERE " . implode( ' AND ', $where ) . '
 		GROUP BY c.id
@@ -132,34 +150,49 @@ function ncat_list_cats( $args = array() ) {
 }
 
 /**
+ * How often and when a cat was seen (its linked reports).
+ *
+ * @param int $id Cat.
+ * @return array { reports, first_seen, last_seen }
+ */
+function ncat_cat_stats( $id ) {
+	global $wpdb;
+	$row = $wpdb->get_row( $wpdb->prepare( 'SELECT COUNT(*) AS reports, MIN(seen_on) AS first_seen, MAX(seen_on) AS last_seen FROM ' . ncat_table( 'reports' ) . " WHERE cat_id = %d AND status = 'linked'", $id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+	return $row ? $row : array( 'reports' => 0, 'first_seen' => null, 'last_seen' => null );
+}
+
+/**
  * Photos of a cat or a report, oldest first.
  *
- * @param string $by cat|report.
- * @param int    $id ID.
+ * @param string $by     cat|report.
+ * @param int    $id     ID.
+ * @param bool   $public Only photos whose camera data was removed (safe to show visitors).
  * @return array[] Photo rows.
  */
-function ncat_photos( $by, $id ) {
+function ncat_photos( $by, $id, $public = false ) {
 	global $wpdb;
 	$col = 'cat' === $by ? 'cat_id' : 'report_id';
-	return (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . ncat_table( 'photos' ) . " WHERE {$col} = %d ORDER BY id", $id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	return (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . ncat_table( 'photos' ) . " WHERE {$col} = %d" . ( $public ? ' AND is_clean = 1' : '' ) . ' ORDER BY id', $id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 }
 
 /**
  * The cat's main photo (chosen, else its first).
  *
- * @param array $cat Cat row.
+ * @param array $cat    Cat row.
+ * @param bool  $public For visitors: only photos whose camera data was removed.
  * @return int Attachment ID, 0 if none.
  */
-function ncat_cat_photo_id( $cat ) {
-	if ( ! empty( $cat['photo_id'] ) && wp_attachment_is_image( (int) $cat['photo_id'] ) ) {
+function ncat_cat_photo_id( $cat, $public = false ) {
+	$photos = ncat_photos( 'cat', (int) $cat['id'], $public );
+	$ids    = array_map( 'intval', wp_list_pluck( $photos, 'attachment_id' ) );
+	if ( ! empty( $cat['photo_id'] ) && wp_attachment_is_image( (int) $cat['photo_id'] ) && ( ! $public || in_array( (int) $cat['photo_id'], $ids, true ) ) ) {
 		return (int) $cat['photo_id'];
 	}
-	$photos = ncat_photos( 'cat', (int) $cat['id'] );
-	return $photos ? (int) $photos[0]['attachment_id'] : 0;
+	return $ids ? $ids[0] : 0;
 }
 
 /**
- * Merge one cat into another: its reports and photos move, and it is kept
+ * Merge one cat into another: its reports, photos and care log move, and it is kept
  * (status "merged", pointing at the other) so old links still lead somewhere.
  *
  * @param int $from Cat that goes away.
@@ -177,6 +210,10 @@ function ncat_merge_cats( $from, $into ) {
 	}
 	$wpdb->update( ncat_table( 'reports' ), array( 'cat_id' => $into ), array( 'cat_id' => $from ) );
 	$wpdb->update( ncat_table( 'photos' ), array( 'cat_id' => $into ), array( 'cat_id' => $from ) );
+	$wpdb->update( ncat_table( 'care' ), array( 'cat_id' => $into ), array( 'cat_id' => $from ) );
+	if ( '' === (string) $b['microchip'] && '' !== (string) $a['microchip'] ) {
+		$wpdb->update( ncat_table( 'cats' ), array( 'microchip' => $a['microchip'] ), array( 'id' => $into ) );
+	}
 	// Fill what the staying cat doesn't know yet.
 	$fill = ncat_fill_unknowns( $b, $a );
 	$note = trim( (string) $b['notes'] . "\n" . sprintf( /* translators: 1: cat name, 2: date */ __( 'Merged %1$s into this cat on %2$s.', 'neighborhood-cat' ), ncat_cat_name( $a ), wp_date( 'M j, Y' ) ) . ( '' !== trim( (string) $a['notes'] ) ? "\n" . $a['notes'] : '' ) );
